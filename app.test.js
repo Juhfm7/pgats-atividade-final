@@ -1,0 +1,53 @@
+const express = require('express');
+const produtoRoutes = require('./routes/produtoRoutes.js');
+const jwt = require('jsonwebtoken');
+
+const SECRET = 'segredo_super_secreto';
+const usuarios = [{ usuario: 'admin', senha: '1234' }];
+
+const app = express();
+app.use(express.json());
+
+function autenticarToken(req, res, next) {
+  const authHeader = req.headers['authorization'];
+  const token = authHeader && authHeader.split(' ')[1];
+  if (!token) return res.status(401).json({ erro: 'Token não fornecido' });
+  jwt.verify(token, SECRET, (err, user) => {
+    if (err) return res.status(403).json({ erro: 'Token inválido' });
+    req.user = user;
+    next();
+  });
+}
+
+app.post('/login', (req, res) => {
+  const { usuario, senha } = req.body;
+  const user = usuarios.find(u => u.usuario === usuario && u.senha === senha);
+  if (!user) return res.status(401).json({ erro: 'Usuário ou senha inválidos' });
+  const token = jwt.sign({ usuario: user.usuario }, SECRET, { expiresIn: '1h' });
+  res.json({ token });
+});
+
+app.use('/produtos', autenticarToken, produtoRoutes);
+
+const { graphqlHTTP } = require('express-graphql');
+const { schema, root } = require('./graphql');
+app.use('/graphql', graphqlHTTP((req) => {
+  const authHeader = req.headers['authorization'];
+  const token = authHeader && authHeader.split(' ')[1];
+  let user = null;
+  if (token) {
+    try {
+      user = jwt.verify(token, SECRET);
+    } catch (err) {
+      // Token inválido
+    }
+  }
+  return {
+    schema,
+    rootValue: root,
+    graphiql: true,
+    context: { user }
+  };
+}));
+
+module.exports = app;
